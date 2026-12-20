@@ -1,0 +1,87 @@
+const BAKERIES_DATA = [
+  {
+    id: 'sweet-crumbs',
+    name: 'Sweet Crumbs by Amna',
+    emoji: '🥐',
+    thumbBg: '#f6d9b8',
+    area: 'Bousher',
+    distance: '1.2 km away',
+    rating: '4.8',
+    reviews: '124',
+    badge: '🚚 Delivery',
+    pin: { left: '90px', top: '215px' },
+  },
+  {
+    id: 'halwa-house',
+    name: 'Halwa House',
+    emoji: '🍯',
+    thumbBg: '#f3c77e',
+    area: 'Bousher',
+    distance: '1.8 km away',
+    rating: '4.9',
+    reviews: '210',
+    badge: '🚚 Delivery',
+    pin: { left: '290px', top: '330px' },
+  },
+  {
+    id: 'cloud-nine',
+    name: 'Cloud Nine Cakes',
+    emoji: '🎂',
+    thumbBg: '#f7c6d0',
+    area: 'Bousher',
+    distance: '2.3 km away',
+    rating: '4.7',
+    reviews: '89',
+    badge: '🛍 Pickup only',
+    pin: { left: '110px', top: '430px' },
+  },
+  {
+    id: 'dolce-home',
+    name: 'Dolce Home Bakes',
+    emoji: '🍰',
+    thumbBg: '#e8cdbe',
+    area: 'Al Khuwair',
+    distance: '3.1 km away',
+    rating: '4.6',
+    reviews: '76',
+    badge: '🚚 Delivery',
+    pin: { left: '540px', top: '500px' },
+  },
+  {
+    id: 'date-and-dough',
+    name: 'The Date & Dough',
+    emoji: '🥧',
+    thumbBg: '#d9c3a5',
+    area: 'Al Khuwair',
+    distance: '3.6 km away',
+    rating: '4.8',
+    reviews: '143',
+    badge: '🚚 Delivery',
+    pin: { left: '720px', top: '600px' },
+  },
+  {
+    id: 'maryams-kitchen',
+    name: "Maryam's Kitchen",
+    emoji: '🍮',
+    thumbBg: '#f2dfa8',
+    area: 'Al Khuwair',
+    distance: '4.0 km away',
+    rating: '4.5',
+    reviews: '58',
+    badge: '🛍 Pickup only',
+    pin: { left: '560px', top: '730px' },
+  },
+];
+
+
+const menus=[
+  ['Butter croissant','Chocolate twist','Almond croissant'],
+  ['Rose halwa','Saffron halwa','Walnut halwa'],
+  ['Vanilla cupcake','Berry cake slice','Chocolate cake'],
+  ['Lemon square','Tiramisu','Cheesecake'],
+  ['Date cookie','Date tart','Date loaf'],
+  ['Caramel pudding','Milk cake','Pistachio pudding']
+];
+export default BAKERIES_DATA.map((shop,i)=>({
+  ...shop,menu:menus[i].map((name,j)=>({name,price:[850,1500,3250][j]}))
+}));

@@ -1,0 +1,12 @@
+export async function api(path,data,method=data?'POST':'GET'){
+  const response=await fetch('/api/'+path,{
+    method,headers:{'Content-Type':'application/json'},body:JSON.stringify(data)
+  });
+  const result=await response.json();
+  if(!response.ok){
+    if(response.status===401 && !path.startsWith('account')) location.replace('#login');
+    throw new Error(result.message);
+  }
+  return result;
+}
+export const money=price=>(price/1000).toFixed(3)+' OMR';
