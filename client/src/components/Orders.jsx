@@ -1,44 +1,31 @@
-import {useState,useEffect} from 'react';
+import {useState} from 'react';
 import {api,money} from '../api';
+import {PageHeading,Notice,Empty,useLoad} from './CustomerPages';
 
-export default function Orders({admin}){
-  const [orders,setOrders]=useState(null);
-  const [error,setError]=useState('');
-  async function load(){
-    try{setOrders(await api('orders'));setError('')}
-    catch(e){setError(e.message)}
-  }
-  useEffect(()=>{
-    let active=true;
-    api('orders').then(data=>{if(active) setOrders(data)})
-      .catch(err=>{if(active) setError(err.message)});
-    return ()=>{active=false};
-  },[]);
+export default function Orders({admin=false,managing=false}){
+  const {data:orders,error,reload}=useLoad('orders'+(managing?'?scope=manage':'?scope=mine'));
+  const [err,setError]=useState(''),[busy,setBusy]=useState(''),[statusFilter,setFilter]=useState('All');
   async function update(id,status){
-    try{
-      await api('orders/'+id,{status},admin?'PUT':'DELETE');
-      await load();
-    }catch(e){setError(e.message)}
+    setBusy(id);setError('');
+    try{await api('orders/'+id,{status},admin||managing?'PUT':'DELETE');await reload()}
+    catch(e){setError(e.message)}finally{setBusy('')}
   }
+  const visible=orders?.filter(o=>statusFilter==='All'||o.status===statusFilter);
   return <>
-    <div className="flex justify-between"><h1>{admin?'Manage orders':'My orders'}</h1><button onClick={load}>Refresh</button></div>
-    {error && <p role="alert">{error}</p>}
-    {!orders && !error && <p>Loading orders…</p>}
-    {orders?.length===0 && <a href="#home">No orders yet. Explore bakeries →</a>}
-    {orders?.map(order=><article key={order._id} className="rounded-xl bg-orange-50 p-5 space-y-2">
-      <h2 className="font-bold text-lg">{order.bakery}</h2>
-      <small>{new Date(order.createdAt).toLocaleString()}</small>
-      {admin && <p>{order.customer?.fullName} · {order.customer?.phone}</p>}
-      {order.items.map(item=><p key={item._id}>{item.quantity} × {item.name}</p>)}
+    <PageHeading title={managing?'Manage orders':'My orders'} subtitle={managing?'Review incoming orders and update their status.':'Review and track your orders.'} action={<button className="button secondary" onClick={reload}>Refresh</button>}/>
+    <Notice error={error||err}/>
+    <label>Filter by status<select value={statusFilter} onChange={e=>setFilter(e.target.value)}>{['All','Pending','Preparing','Ready','Completed','Cancelled','Saved'].map(s=><option key={s}>{s}</option>)}</select></label>
+    {!orders&&!error&&<p>Loading orders…</p>}
+    {visible?.length===0&&<Empty title="No matching orders">{!managing&&<a href="#bakeries">Explore bakeries →</a>}</Empty>}
+    <div className="management-grid">{visible?.map(order=><article key={order._id} className="panel stack">
+      <div className="badge-row"><span className="tag">{order.status}</span><small className="muted">#{order._id.slice(-8)}</small></div>
+      <h2>{order.bakery}</h2><small>{new Date(order.createdAt).toLocaleString()}</small>
+      {managing&&<p>{order.customer?.fullName} · {order.customer?.phone}</p>}
+      <div>{order.items.map(item=><p key={item._id}>{item.quantity} × {item.name}</p>)}</div>
       <p>{order.method} {order.address}</p>
-      {order.liveId ? <strong>Saved in Home Bakery · Not sent to the bakery</strong>
-        : <strong>{money(order.total)} · {order.status}</strong>}
-      {!admin && order.status==='Pending' && <div><button onClick={()=>{
-        if(confirm('Cancel this order?')) update(order._id,'Cancelled');
-      }}>Cancel order</button></div>}
-      {admin && !order.liveId && <select aria-label="Order status" value={order.status} onChange={e=>update(order._id,e.target.value)}>
-        {['Pending','Preparing','Ready','Completed','Cancelled'].map(status=><option key={status}>{status}</option>)}
-      </select>}
-    </article>)}
+      {order.liveId?<strong>Saved in Home Bakery · Not sent to the bakery</strong>:<strong>{money(order.total)}</strong>}
+      {!managing&&<div className="actions"><a className="button secondary" href={'#track/'+order._id}>Track order</a>{order.status==='Completed'&&order.bakeryId&&<a href={'#review/'+order._id}>Review order</a>}{order.status==='Pending'&&<button disabled={busy===order._id} onClick={()=>{if(confirm('Cancel this order?'))update(order._id,'Cancelled')}}>Cancel order</button>}</div>}
+      {managing&&!order.liveId&&<label>Order status<select disabled={busy===order._id} value={order.status} onChange={e=>update(order._id,e.target.value)}>{['Pending','Preparing','Ready','Completed','Cancelled'].map(s=><option key={s}>{s}</option>)}</select></label>}
+    </article>)}</div>
   </>;
 }

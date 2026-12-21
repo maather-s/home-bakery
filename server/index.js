@@ -6,7 +6,8 @@ import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 import {randomBytes,createHash} from 'node:crypto';
 import {mkdirSync} from 'node:fs';
-import {User,Bakery,Order} from './models/Models.js';
+import {User,Bakery,Order,Review} from './models/Models.js';
+import {active,publicShops,profile,catalogRoutes} from './catalog.js';
 import bakeries from './seed.js';
 
 const root=resolve(import.meta.dirname,'..');
@@ -21,15 +22,23 @@ if(!uri){
   instance:{
     dbPath,
     storageEngine:'wiredTiger',
-    launchTimeout:60000
+    launchTimeout:60000,
+    ...(process.platform==='win32'?{}:{args:['--nounixsocket']})
   }
 });
   uri=local.getUri('home_bakery');
 }
 await mongoose.connect(uri,{writeConcern:{w:'majority',j:true}});
-await Promise.all([User.init(),Bakery.init()]);
+await Promise.all([User.init(),Bakery.init(),Review.init()]);
 for(const bakery of bakeries){
-  await Bakery.updateOne({id:bakery.id},{$setOnInsert:bakery},{upsert:true});
+  await Bakery.updateOne({id:bakery.id},{$setOnInsert:{...bakery,demo:true}},{upsert:true});
+}
+// Mark unchanged legacy sample listings; never re-create archived shops.
+await Bakery.updateMany({id:{$in:bakeries.map(b=>b.id)},demo:{$exists:false}},{$set:{demo:true}});
+// Link old catalogue orders to their stable shop IDs before allowing name changes.
+for(const shop of await Bakery.find().select('id name')) {
+  if(await Bakery.countDocuments({name:shop.name})===1)
+    await Order.updateMany({bakery:shop.name,bakeryId:{$exists:false},liveId:null},{$set:{bakeryId:shop.id}});
 }
 console.log('MongoDB connected',mongoose.connection.name);
 if(process.argv[2]==='admin'){
@@ -48,7 +57,6 @@ api.use(express.json({limit:'12kb'}));
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const token=()=>randomBytes(24).toString('hex');
 const clean=value=>typeof value==='string'?value.trim():'';
-const profile=u=>u && ({fullName:u.fullName,email:u.email,phone:u.phone,admin:!!u.admin});
 const fail=(res,message,status=400)=>res.status(status).json({message});
 api.use(async(req,res,next)=>{
   res.set('Cache-Control','no-store');
@@ -57,7 +65,7 @@ api.use(async(req,res,next)=>{
   if(sid) req.user=await User.findOne({session:hash(sid[1]),expires:{$gt:new Date()}});
   next();
 });
-api.get('/start',async(req,res)=>res.json({user:profile(req.user),bakeries:await Bakery.find()}));
+api.get('/start',async(req,res)=>res.json({user:await profile(req.user),bakeries:await publicShops()}));
 api.post('/account/forgot',async(req,res)=>{
   const email=clean(req.body.email).toLowerCase();
   if(!/^\S+@\S+\.\S+$/.test(email)) return fail(res,'Enter your email address.');
@@ -104,9 +112,10 @@ api.post('/account/:action',async(req,res)=>{
   user.expires=new Date(Date.now()+86400000);
   await user.save();
   res.cookie('bakery',sid,{httpOnly:true,sameSite:'strict',secure:req.secure,maxAge:86400000});
-  res.json({user:profile(user)});
+  res.json({user:await profile(user)});
 });
 api.use((req,res,next)=>req.user?next():fail(res,'Please sign in again.',401));
+catalogRoutes(api);
 api.post('/logout',async(req,res)=>{
   await User.updateOne({_id:req.user._id},{session:null});
   res.clearCookie('bakery').json({});
@@ -116,7 +125,7 @@ api.put('/profile',async(req,res)=>{
   if(!fullName || fullName.length>80 || !/^\+?[\d -]{7,20}$/.test(phone))
     return fail(res,'Check your name and phone number.');
   const user=await User.findByIdAndUpdate(req.user._id,{fullName,phone},{returnDocument:'after'});
-  res.json(profile(user));
+  res.json(await profile(user));
 });
 api.delete('/orders/:id',async(req,res)=>{
   const order=await Order.findOneAndUpdate({
@@ -126,8 +135,11 @@ api.delete('/orders/:id',async(req,res)=>{
   res.json(order);
 });
 api.get('/orders',async(req,res)=>{
-  const query=Order.find(req.user.admin?{}:{customer:req.user._id}).sort('-createdAt');
-  if(req.user.admin) query.populate('customer','fullName phone');
+  const owned=await Bakery.find({owner:req.user._id,...active}).distinct('id');
+  const managing=req.query.scope==='manage';
+  if(managing&&!req.user.admin&&!owned.length)return fail(res,'Bakery management access required.',403);
+  const query=Order.find(managing?(req.user.admin?{}:{bakeryId:{$in:owned},liveId:null}):req.user.admin&&req.query.scope!=='mine'?{}:{customer:req.user._id}).sort('-createdAt');
+  if(managing||(req.user.admin&&req.query.scope!=='mine')) query.populate('customer','fullName phone');
   res.json(await query);
 });
 api.post('/orders/live',async(req,res)=>{
@@ -145,23 +157,27 @@ api.post('/orders/live',async(req,res)=>{
     method,address,status:'Saved'}));
 });
 api.post('/orders',async(req,res)=>{
-  const {id,counts,method}=req.body;
-  const shop=await Bakery.findOne({id:clean(id)});
+  const {id,counts,method,productIds,expectedTotal}=req.body;
+  const shop=await Bakery.findOne({id:clean(id),...active});
   const address=method==='Delivery'?clean(req.body.address):'';
   if(!shop || !Array.isArray(counts) || counts.length!==shop.menu.length ||
     !counts.every(n=>Number.isInteger(n)&&n>=0&&n<=20) || !counts.some(Boolean))
     return fail(res,'Choose between 1 and 20 of each item you want.');
   if(method!=='Pickup' && !(method==='Delivery' && shop.badge.includes('Delivery') && address && address.length<=300))
     return fail(res,'Check your delivery options and address.');
+  if(productIds!==undefined && (!Array.isArray(productIds)||productIds.length!==shop.menu.length||!shop.menu.every((item,i)=>String(item._id)===productIds[i])))
+    return fail(res,'The bakery menu changed. Refresh your cart.',409);
   const items=shop.menu.map((item,i)=>({name:item.name,quantity:counts[i]})).filter(i=>i.quantity);
   const total=shop.menu.reduce((sum,item,i)=>sum+item.price*counts[i],0);
-  res.json(await Order.create({customer:req.user._id,bakery:shop.name,items,total,method,address}));
+  if(expectedTotal!==undefined&&expectedTotal!==total)return fail(res,'Prices changed. Refresh your cart before ordering.',409);
+  res.json(await Order.create({customer:req.user._id,bakery:shop.name,bakeryId:shop.id,items,total,method,address}));
 });
 api.put('/orders/:id',async(req,res)=>{
-  if(!req.user.admin) return fail(res,'Administrator access required.',403);
+  const owned=await Bakery.find({owner:req.user._id,...active}).distinct('id');
+  if(!req.user.admin&&!owned.length) return fail(res,'Administrator or bakery owner access required.',403);
   const {status}=req.body;
   if(!['Pending','Preparing','Ready','Completed','Cancelled'].includes(status)) return fail(res,'Invalid status');
-  const order=await Order.findOneAndUpdate({_id:req.params.id,liveId:null},{status},{returnDocument:'after'});
+  const order=await Order.findOneAndUpdate({_id:req.params.id,liveId:null,...(req.user.admin?{}:{bakeryId:{$in:owned}})},{status},{returnDocument:'after'});
   if(!order) return fail(res,'Order not found',404);
   res.json(order);
 });

@@ -4,8 +4,9 @@ import React, { useEffect, useState } from 'react';
 
 import { nearbyBakeries, radiusKm } from '../nearbyBakeries.js';
 
-export default function Home({ onSignOut, userName, user }) {
+export default function Home({ onSignOut, userName, user, bakeries:registered=[] }) {
   const [ordering,setOrdering]=useState(null);
+  function openShop(shop){if(shop.registered)location.hash=shop.id;else setOrdering(shop)}
   const [selectedArea, setSelectedArea] = useState('All areas');
   const [searchQuery, setSearchQuery] = useState('');
   const [highlight,setHighlight]=useState(null);
@@ -111,9 +112,9 @@ export default function Home({ onSignOut, userName, user }) {
             <div className="absolute right-0 top-12 bg-white border border-[#eadccb] rounded-xl shadow-lg p-2 w-44 flex flex-col gap-1 z-50">
               <div className="px-3 py-2 border-b border-[#f0e4d7] text-xs">
                 <p className="font-semibold text-[#3b2417]">{userName}</p>
-                <p className="text-[#8a7568]">{user?.admin?'Administrator':user?'Customer account':'Guest'}</p>
+                <p className="text-[#8a7568]">{user?.admin?'Administrator':user?.owner?'Bakery owner':user?'Customer account':'Guest'}</p>
               </div>
-              {user && <><a className="p-2" href="#profile">My profile</a><a className="p-2" href="#orders">{user.admin?'Manage orders':'My orders'}</a></>}
+              {user && <><a className="p-2" href="#profile">My profile</a><a className="p-2" href="#orders">My orders</a><a className="p-2" href="#favourites">Favourites</a><a className="p-2" href="#cart">Shopping cart</a><a className="p-2" href="#contact">Contact us</a>{(user.admin||user.owner)&&<a className="p-2" href="#dashboard">Dashboard</a>}</>}
               <button onClick={() => {
                   setShowProfileMenu(false);
                   onSignOut();
@@ -127,6 +128,7 @@ export default function Home({ onSignOut, userName, user }) {
         </div>
       </header>
 
+      <nav className="home-links"><a className="active" href="#home">Nearby map</a><a href="#bakeries">All bakeries</a><a href="#favourites">Favourites</a><a href="#cart">Cart</a><a href="#orders">My orders</a>{(user?.admin||user?.owner)&&<a href="#dashboard">Dashboard</a>}<a href="#about">About</a></nav>
       {/* 2. Main Body: Split List & Map View */}
       <div className="flex flex-col lg:flex-row flex-1 w-full overflow-hidden">
         {/* Left List Panel */}
@@ -135,6 +137,12 @@ export default function Home({ onSignOut, userName, user }) {
             Home bakeries near you
           </h2>
 
+          <section className="rounded-2xl border border-[#eadccb] bg-white p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2"><h3 className="font-bold">Registered bakeries</h3><a className="text-[#b9471f] font-semibold" href="#bakeries">See all →</a></div>
+            <p className="text-sm text-[#8a7568]">Browse menus even without location access.</p>
+            {registered.filter(s=>s.name.toLowerCase().includes(searchQuery.toLowerCase())||s.area.toLowerCase().includes(searchQuery.toLowerCase())).slice(0,3).map(s=><a key={s.id} href={'#'+s.id} className="flex items-center gap-3 rounded-xl bg-[#fff7ee] p-3"><span className="text-2xl">{s.emoji||'🧁'}</span><div><strong>{s.name}</strong><p className="text-sm text-[#8a7568]">{s.area} · {s.demo?'Sample listing':s.badge}</p></div></a>)}
+          </section>
+          <h3 className="font-semibold text-[#3b2417]">Nearby map listings</h3>
           {/* Region Filter Chips */}
           <div className="flex items-center gap-2 overflow-x-auto shrink-0 pb-1" data-name="region-chips">
             {areas.map((area) => (
@@ -221,7 +229,7 @@ export default function Home({ onSignOut, userName, user }) {
 
         {/* Right Map Canvas Panel */}
         <div className="bg-[#e6efdf] isolate flex-1 relative min-h-[500px] min-w-0 lg:min-h-[calc(100vh-72px)] overflow-auto lg:h-[calc(100vh-72px)]" data-name="map">
-          <BakeryMap bakeries={filteredBakeries} onOrder={setOrdering} highlight={highlight} center={center} error={error} setError={setError} setAttempt={setAttempt} />
+          <BakeryMap registered={registered.filter(s=>Number.isFinite(s.lat)&&Number.isFinite(s.lon)).map(s=>({...s,registered:true,distance:"Registered bakery",street:s.address}))} bakeries={filteredBakeries} onOrder={openShop} highlight={highlight} center={center} error={error} setError={setError} setAttempt={setAttempt} />
         </div>
       </div>
     </div>
