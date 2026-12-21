@@ -1113,16 +1113,7 @@ export function Cart({
             Pay on receipt. No online payment is collected.
 </p>
  
-          {shop.demo&&
- 
-            <p className="notice">
-
-              This is a sample bakery.
-
-              Orders are for project demonstration.
-</p>
- 
-          }
+          
  
           {checkout?
  
