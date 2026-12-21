@@ -12,7 +12,23 @@ const BakerySchema=new mongoose.Schema({
   demo:Boolean,archived:{type:Boolean,default:false},
   owner:{type:mongoose.Schema.Types.ObjectId,ref:'User'},
   pin:{left:String,top:String},
-  menu:[{name:String,price:Number,description:String}]
+  menu: [{
+    name: String,
+    price: Number,
+    description: String,
+    category: {
+        type: String,
+        enum: [
+            'Cakes',
+            'Cookies',
+            'Pastries',
+            'Bread',
+            'Desserts',
+            'Other'
+        ],
+        default: 'Other'
+    }
+}]
 },{id:false});
 const OrderSchema=new mongoose.Schema({
   customer:{type:mongoose.Schema.Types.ObjectId,ref:'User'},
