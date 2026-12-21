@@ -1,19 +1,18 @@
-
 services:
   server:
     build: ./server
     container_name: home-bakery-server
-    restart: unless-stopped
     env_file:
       - ./server/.env
-    ports:
-      - "3002:3002"
-
+    environment:
+      PORT: "3002"
+    expose:
+      - "3002"
+ 
   client:
     build: ./client
     container_name: home-bakery-client
-    restart: unless-stopped
     depends_on:
       - server
     ports:
-      - "8080:80"
+      - "127.0.0.1:8080:80"

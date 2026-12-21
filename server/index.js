@@ -17,6 +17,9 @@ dotenv.config({path:[resolve(import.meta.dirname,'.env'),resolve(root,'.env')]})
 
 let uri=process.env.MONGO_URI || process.env.MONGODB_URI;
 let local;
+if (process.env.NODE_ENV === 'production' && !uri) {
+  throw new Error('MONGODB_URI is required in production');
+}
 
 if(!uri){
   const {MongoMemoryServer}=await import('mongodb-memory-server');
